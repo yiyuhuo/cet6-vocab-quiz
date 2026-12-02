@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CET-6 Vocab Quiz · 六级形近词小测</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+         margin: 0; padding: 16px; max-width: 560px; margin-inline: auto; line-height: 1.5; }
+  h1 { font-size: 20px; margin: 8px 0 2px; }
+  .sub { opacity: .7; font-size: 13px; margin-bottom: 16px; }
+  .card { border: 1px solid rgba(128,128,128,.35); border-radius: 14px; padding: 20px 16px; }
+  .tag { display: inline-block; font-size: 12px; padding: 2px 8px; border-radius: 999px;
+         border: 1px solid rgba(128,128,128,.4); margin-bottom: 10px; }
+  .prompt { font-size: 30px; font-weight: 700; margin: 6px 0 2px; word-break: break-word; }
+  .prompt.cn { font-size: 22px; }
+  .speak { background: none; border: none; font-size: 22px; cursor: pointer; vertical-align: middle; }
+  .opts { display: grid; gap: 10px; margin-top: 16px; }
+  .opt { text-align: left; padding: 12px 14px; font-size: 16px; border-radius: 10px;
+         border: 1px solid rgba(128,128,128,.45); background: transparent; cursor: pointer; }
+  .opt:disabled { cursor: default; opacity: .85; }
+  .opt.right { border-color: #2e9e5b; background: rgba(46,158,91,.15); }
+  .opt.wrong { border-color: #d64545; background: rgba(214,69,69,.12); }
+  .bar { display: flex; justify-content: space-between; font-size: 13px; opacity: .85; margin-bottom: 10px; }
+  .row { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+  button.act { padding: 10px 14px; font-size: 15px; border-radius: 10px; cursor: pointer;
+               border: 1px solid rgba(128,128,128,.45); background: transparent; }
+  .feedback { min-height: 24px; margin-top: 12px; font-size: 15px; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<h1>CET-6 Vocab Quiz · 六级形近词小测</h1>
+<div class="sub">专练容易记混的形近词：看词选义 + 看义选词，答错的词反复出现，直到连续答对 2 次。进度保存在本机浏览器。</div>
+
+<div class="bar">
+  <span id="progress">第 0 / 0 题</span>
+  <span id="score">答对 0</span>
+  <span id="modeLabel">主练习</span>
+</div>
+
+<div class="card" id="quizCard">
+  <span class="tag" id="qTag">看词选义</span>
+  <div>
+    <span class="prompt" id="promptText"></span>
+    <button class="speak" id="speakBtn" title="朗读">🔊</button>
+  </div>
+  <div class="opts" id="opts"></div>
+  <div class="feedback" id="feedback"></div>
+  <div class="row">
+    <button class="act hidden" id="nextBtn">下一题</button>
+  </div>
+</div>
+
+<div class="card hidden" id="doneCard">
+  <div class="prompt cn" id="doneText">本组完成 🎉</div>
+  <div class="feedback" id="doneDetail"></div>
+  <div class="row">
+    <button class="act" id="drillBtn">错词反复练</button>
+    <button class="act" id="againBtn">再来一组</button>
+    <button class="act" id="resetBtn">重新开始本组</button>
+  </div>
+</div>
+
+<script src="words.js"></script>
+<script>
+(function () {
+  var BANK = window.WORD_BANK || [];
+  var byWord = {};
+  BANK.forEach(function (e) { byWord[e.w] = e; });
+
+  // ---------- utils ----------
+  function shuffle(a) {
+    a = a.slice();
+    for (var i = a.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var t = a[i]; a[i] = a[j]; a[j] = t;
+    }
+    return a;
+  }
+  function dailySeed() {
+    var d = new Date();
+    return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+  }
+  function seededShuffle(a, seed) {
+    a = a.slice();
+    var s = seed % 2147483647; if (s <= 0) s += 2147483646;
+    function rnd() { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; }
+    for (var i = a.length - 1; i > 0; i--) {
+      var j = Math.floor(rnd() * (i + 1));
+      var t = a[i]; a[i] = a[j]; a[j] = t;
+    }
+    return a;
+  }
+  function speak(text) {
+    try {
+      var u = new SpeechSynthesisUtterance(text);
+      u.lang = "en-US"; u.rate = 0.92;
+      speechSynthesis.cancel();
+      speechSynthesis.speak(u);
+    } catch (e) { /* speech not available */ }
+  }
+  var actx = null;
+  function beep(ok) {
+    try {
+      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+      var t = actx.currentTime;
+      [ok ? 660 : 220, ok ? 880 : 165].forEach(function (f, i) {
+        var o = actx.createOscillator(), g = actx.createGain();
+        o.frequency.value = f; o.type = "sine";
+        g.gain.setValueAtTime(0.12, t + i * 0.12);
+        g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.12 + 0.16);
+        o.connect(g); g.connect(actx.destination);
+        o.start(t + i * 0.12); o.stop(t + i * 0.12 + 0.18);
+      });
+    } catch (e) { /* audio not available */ }
+  }
+
+  // ---------- question building ----------
+  // Distractors prefer look-alikes (the confusables list), then random words.
+  function buildQuestion(entry, reverse) {
+    var pool = shuffle((entry.c || []).filter(function (w) { return byWord[w]; }));
+    var rest = shuffle(BANK.filter(function (e) {
+      return e.w !== entry.w && pool.indexOf(e.w) < 0;
+    }).map(function (e) { return e.w; }));
+    var distractors = pool.concat(rest).slice(0, 3).map(function (w) { return byWord[w]; });
+    var options = shuffle([entry].concat(distractors));
+    return { entry: entry, reverse: reverse, options: options };
+  }
+
+  // ---------- state ----------
+  var KEY = "cet6vq-v1";
+  var state = null;
+  function freshState() {
+    var set = seededShuffle(BANK, dailySeed()); // fixed daily set, changes tomorrow
+    return {
+      day: dailySeed(),
+      queue: set.map(function (e) { return e.w; }),
+      idx: 0,
+      score: 0,
+      answered: false,
+      lastCorrect: null,
+      wrong: {},        // word -> true (words missed in main practice)
+      drill: null       // { queue: [words], streak: {word: n} } while drilling
+    };
+  }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+  function load() {
+    try {
+      var s = JSON.parse(localStorage.getItem(KEY) || "null");
+      if (s && s.day === dailySeed() && Array.isArray(s.queue)) return s;
+    } catch (e) {}
+    return null;
+  }
+
+  // ---------- ui ----------
+  var el = function (id) { return document.getElementById(id); };
+  var currentQ = null;
+
+  function currentWord() {
+    if (state.drill) return state.drill.queue[0];
+    return state.queue[state.idx];
+  }
+  function totalLabel() {
+    if (state.drill) return "错词剩 " + state.drill.queue.length + " 个";
+    return "第 " + Math.min(state.idx + 1, state.queue.length) + " / " + state.queue.length + " 题";
+  }
+  function render() {
+    var w = currentWord();
+    el("quizCard").classList.toggle("hidden", !w);
+    el("doneCard").classList.toggle("hidden", !!w);
+    el("progress").textContent = totalLabel();
+    el("score").textContent = "答对 " + state.score;
+    el("modeLabel").textContent = state.drill ? "错词反复练" : "主练习";
+    if (!w) {
+      var wrongCount = Object.keys(state.wrong).length;
+      el("doneText").textContent = state.drill ? "错词全部掌握 🎉" : "本组完成 🎉";
+      el("doneDetail").textContent = "答对 " + state.score + " 题" +
+        (wrongCount ? "，错词 " + wrongCount + " 个，可以进错词反复练。" : "，没有错词，太稳了。");
+      el("drillBtn").classList.toggle("hidden", wrongCount === 0);
+      save();
+      return;
+    }
+    var entry = byWord[w];
+    var reverse = Math.random() < 0.45; // ~45% 看义选词
+    currentQ = buildQuestion(entry, reverse);
+    state.answered = false;
+    el("qTag").textContent = reverse ? "看义选词" : "看词选义";
+    var p = el("promptText");
+    p.textContent = reverse ? entry.m : entry.w;
+    p.classList.toggle("cn", reverse);
+    el("speakBtn").style.visibility = reverse ? "hidden" : "visible";
+    el("feedback").textContent = "";
+    el("nextBtn").classList.add("hidden");
+    var box = el("opts");
+    box.innerHTML = "";
+    currentQ.options.forEach(function (opt) {
+      var b = document.createElement("button");
+      b.className = "opt";
+      b.textContent = reverse ? opt.w : opt.m;
+      b.onclick = function () { answer(opt, b); };
+      box.appendChild(b);
+    });
+    // Auto-pronounce when a new English word appears (not for reverse questions:
+    // hearing the word first would give the answer away).
+    if (!reverse) speak(entry.w);
+    save();
+  }
+
+  function answer(opt, btn) {
+    if (state.answered) return;
+    state.answered = true;
+    var entry = currentQ.entry;
+    var correct = opt.w === entry.w;
+    var buttons = el("opts").children;
+    for (var i = 0; i < buttons.length; i++) {
+      buttons[i].disabled = true;
+      if (currentQ.options[i].w === entry.w) buttons[i].classList.add("right");
+    }
+    if (!correct) btn.classList.add("wrong");
+    el("feedback").textContent = correct
+      ? "✅ 对了：" + entry.w + " — " + entry.m
+      : "❌ 正确是：" + entry.w + " — " + entry.m;
+    beep(correct);
+    speak(entry.w); // reinforce with pronunciation after answering
+
+    if (state.drill) {
+      var word = entry.w;
+      if (correct) {
+        state.drill.streak[word] = (state.drill.streak[word] || 0) + 1;
+        state.score++;
+        if (state.drill.streak[word] >= 2) {
+          state.drill.queue.shift();
+          delete state.wrong[word];
+          delete state.drill.streak[word];
+        } else {
+          state.drill.queue.push(state.drill.queue.shift()); // see it again later
+        }
+        save();
+        setTimeout(render, 1000); // auto-advance on correct
+      } else {
+        state.drill.streak[word] = 0;
+        state.drill.queue.push(state.drill.queue.shift());
+        save();
+        el("nextBtn").classList.remove("hidden"); // stay on the page when wrong
+      }
+    } else {
+      if (correct) {
+        state.score++;
+        state.idx++;
+        save();
+        setTimeout(render, 1000);
+      } else {
+        state.wrong[entry.w] = true;
+        state.idx++;
+        save();
+        el("nextBtn").classList.remove("hidden");
+      }
+    }
+    el("progress").textContent = totalLabel();
+    el("score").textContent = "答对 " + state.score;
+  }
+
+  el("nextBtn").onclick = function () { render(); };
+  el("speakBtn").onclick = function () { if (currentQ) speak(currentQ.entry.w); };
+  el("drillBtn").onclick = function () {
+    var words = Object.keys(state.wrong);
+    if (!words.length) return;
+    state.drill = { queue: shuffle(words), streak: {} };
+    render();
+  };
+  el("againBtn").onclick = function () {
+    state = freshState();
+    state.queue = shuffle(BANK).map(function (e) { return e.w; }); // random set
+    state.day = -1; // random sets are not tied to the day
+    render();
+  };
+  el("resetBtn").onclick = function () {
+    state = freshState();
+    render();
+  };
+
+  state = load() || freshState();
+  if (state.idx >= state.queue.length && !state.drill) state.idx = state.queue.length;
+  render();
+})();
+</script>
+</body>
+</html>
